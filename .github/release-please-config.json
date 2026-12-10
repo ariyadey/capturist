@@ -11,6 +11,11 @@
           "jsonpath": "$.package.version"
         },
         {
+          "type": "toml",
+          "path": "src-tauri/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='capturist')].version"
+        },
+        {
           "type": "generic",
           "path": "me.ariyadey.capturist.metainfo.xml"
         },

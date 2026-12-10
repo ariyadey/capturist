@@ -40,7 +40,7 @@ parts:
           echo "--- No pre-built deb found, building from source... ---"
           rustup default stable
           npm ci --no-audit --no-fund
-          npm run tauri build -- --config src-tauri/tauri.snap.conf.json
+          npm run tauri -- build --config src-tauri/tauri.snap.conf.json -- --locked
           mv src-tauri/target/release/bundle/deb/*.deb capturist.deb
       fi
 
