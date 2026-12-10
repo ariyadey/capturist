@@ -26,7 +26,6 @@ flowchart LR
 ```mermaid
 flowchart LR
     R_IN["Merge Release PR"] --> R_RP["release-please.yml\nCreates tag vX.Y.Z +\nGitHub Release"]
-    R_IN -.-> R_SKIP["ci.yml: fast checks only\n(skips edge build)"]
     R_RP -->|"tag push fires release.yml"| R_PKG["release.yml\nCalls _package.yml\nVersion: X.Y.Z"]
     R_PKG --> R_OUT(["Upload 4 files to GH Release\n+ Publish Snap to 'candidate'\n+ Upload flathub-bundle artifact"])
     R_OUT -.->|"manual after smoke test"| R_STABLE(["Promote Snap -> 'stable'\nUpdate Flathub repo"])
@@ -51,9 +50,9 @@ flowchart LR
 
 ## Workflow roles
 
-| Workflow             | Trigger                                    | Purpose                                                                                                                                                                                                                                                       |
-| -------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yml`             | PR and `main` push                         | Fast quality gates (`frontend` lint/format/test/build, `backend` fmt/clippy/test, semantic PR title check, `appstreamcli`). On normal pushes to `main` (skipping `release-please` release commits), calls `_package.yml` and publishes `.snap` to **`edge`**. |
+| Workflow             | Trigger                                    | Purpose                                                                                                                                                                                                                                                      |
+| -------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ci.yml`             | PR and `main` push                         | Fast quality gates (`frontend` lint/format/test/build, `backend` fmt/clippy/test, semantic PR title check, `appstreamcli`). On normal pushes to `main`, calls `_package.yml` and publishes `.snap` to **`edge`**. Skipped on `release-please` commits to `main`. |
 | `release-please.yml` | `main` push                                | Derives the next version from Conventional Commits, opens/maintains a release PR (`package.json`, `Cargo.toml`, `metainfo.xml`, `me.ariyadey.capturist.yml`), and on merge creates the `v*` tag + GitHub Release with release notes.                          |
 | `release.yml`        | Manual `workflow_dispatch` **or** `v*` tag | Manual = calls `_package.yml` to build all 4 formats as downloadable artifacts (no publish). `v*` tag = calls `_package.yml` (with `flathub-bundle`), attaches all 4 formats to the GitHub Release, and publishes `.snap` to **`candidate`**.                 |
 | `_package.yml`       | Reusable (`workflow_call`)                 | Single source of truth for building `.deb`, `.rpm`, `.snap` (version overridden via `craftctl` when `snap-version.txt` is present), and `.flatpak` (with offline sources + `flatpak-builder-lint`).                                                           |
