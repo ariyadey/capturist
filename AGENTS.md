@@ -52,7 +52,7 @@ cargo test
 
 ## CI/CD & testing notes
 
-- Full workflow breakdown, Snap Store channels, and release/Flathub steps live in [`docs/ci-cd-flow.md`](docs/ci-cd-flow.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- Full workflow breakdown, Snap Store channels, and release/Flathub steps live in [`.github/workflows/README.md`](.github/workflows/README.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - `me.ariyadey.capturist.metainfo.xml` holds a single `<release>` entry with `<url type="details">` updated only by `release-please` (never mutated at build time); Snapcraft adopts metadata via `parse-info` and overrides `version` via `craftctl set version` when `snap-version.txt` exists.
 - Frontend unit tests run through `@angular/build:unit-test` (Vitest + jsdom); Tauri APIs are mocked in `src/test-setup.ts` via `@tauri-apps/api/mocks`.
 
