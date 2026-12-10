@@ -148,6 +148,7 @@ jobs:
           check 'package-lock.json (.packages[""].version)' "$(jq -r '.packages[""].version' package-lock.json)"
           check ".github/.release-please-manifest.json" "$(jq -r '."."' .github/.release-please-manifest.json)"
           check "src-tauri/Cargo.toml" "$(awk -F'"' '/^\[package\]/{p=1;next} /^\[/{p=0} p && /^version[[:space:]]*=/{print $2; exit}' src-tauri/Cargo.toml)"
+          check "src-tauri/Cargo.lock" "$(awk '$0 == "name = \"capturist\"" { getline; gsub(/"/, "", $3); print $3; exit }' src-tauri/Cargo.lock)"
           check "metainfo.xml (<release version>)" "$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' me.ariyadey.capturist.metainfo.xml | head -n 1)"
           check 'metainfo.xml (<url type="details">)' "$(sed -n 's/.*<url type="details">.*\/tag\/v\([^<]*\)<\/url>.*/\1/p' me.ariyadey.capturist.metainfo.xml | head -n 1)"
           check "me.ariyadey.capturist.yml (tag)" "$(awk '/url: https:\/\/github\.com\/ariyadey\/capturist\.git/{getline; sub(/^[[:space:]]*tag:[[:space:]]*v/, ""); sub(/[[:space:]#].*/, ""); print; exit}' me.ariyadey.capturist.yml)"
