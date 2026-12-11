@@ -36,7 +36,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   frontend:
-    if: >-
+    if: &not-release-please-push >-
       github.event_name != 'push' ||
       (!startsWith(github.event.head_commit.message, 'chore(main): release ') &&
       !startsWith(github.event.head_commit.message, 'chore: release '))
@@ -66,10 +66,7 @@ jobs:
         run: npm run build
 
   backend:
-    if: >-
-      github.event_name != 'push' ||
-      (!startsWith(github.event.head_commit.message, 'chore(main): release ') &&
-      !startsWith(github.event.head_commit.message, 'chore: release '))
+    if: *not-release-please-push
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -107,10 +104,7 @@ jobs:
         run: cargo test --locked
 
   lint-metadata:
-    if: >-
-      github.event_name != 'push' ||
-      (!startsWith(github.event.head_commit.message, 'chore(main): release ') &&
-      !startsWith(github.event.head_commit.message, 'chore: release '))
+    if: *not-release-please-push
     runs-on: ubuntu-latest
     outputs:
       dev-version: ${{ steps.version.outputs.dev }}
@@ -181,10 +175,7 @@ jobs:
       - frontend
       - backend
       - lint-metadata
-    if: >-
-      github.event_name == 'push' &&
-      !startsWith(github.event.head_commit.message, 'chore(main): release ') &&
-      !startsWith(github.event.head_commit.message, 'chore: release ')
+    if: github.event_name == 'push'
     uses: ./.github/workflows/_package.yml
     with:
       version: ${{ needs.lint-metadata.outputs.dev-version }}
