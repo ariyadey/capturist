@@ -154,16 +154,32 @@ jobs:
           check "me.ariyadey.capturist.yml (tag)" "$(awk '/url: https:\/\/github\.com\/ariyadey\/capturist\.git/{getline; sub(/^[[:space:]]*tag:[[:space:]]*v/, ""); sub(/[[:space:]#].*/, ""); print; exit}' me.ariyadey.capturist.yml)"
           exit "$status"
 
-  release-please:
-    if: github.event_name == 'push'
+  # Modes (all gated on passing CI):
+  # - edge:    normal push to main (release-please created no tag) -> build .deb/.snap, publish Snap to edge
+  # - preview: ready release-please PR or manual dispatch -> build all 4 formats + flathub-bundle (no publish)
+  # - release: release push to main (release-please created v* tag + draft release) -> build all 4 formats + flathub-bundle, publish GH Release + Snap candidate
+  # Note: prepare must only depend on jobs that always run (never pr-title or an
+  # optional job), because GitHub Actions skips downstream jobs whose implicit
+  # success() sees any skipped transitive ancestor (actions/runner#2205).
+  prepare:
+    needs:
+      - frontend
+      - backend
+      - lint-metadata
+    if: >-
+      github.event_name != 'pull_request' ||
+      (!github.event.pull_request.draft &&
+        startsWith(github.head_ref, 'release-please--') &&
+        github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
     outputs:
-      tag-name: ${{ steps.release.outputs.tag_name }}
+      mode: ${{ steps.meta.outputs.mode }}
+      sha: ${{ steps.meta.outputs.sha }}
+      version: ${{ steps.meta.outputs.version }}
+      release-tag: ${{ steps.meta.outputs.release-tag }}
     steps:
       - name: Run release-please
+        if: github.event_name == 'push'
         id: release
         uses: googleapis/release-please-action@v5
         with:
@@ -173,38 +189,13 @@ jobs:
           config-file: .github/release-please-config.json
           manifest-file: .github/.release-please-manifest.json
 
-  # Modes (all gated on passing CI):
-  # - edge:    normal push to main (release-please created no tag) -> build .deb/.snap, publish Snap to edge
-  # - preview: ready release-please PR or manual dispatch -> build all 4 formats + flathub-bundle (no publish)
-  # - release: release push to main (release-please created v* tag + draft release) -> build all 4 formats + flathub-bundle, publish GH Release + Snap candidate
-  prepare:
-    needs:
-      - pr-title
-      - frontend
-      - backend
-      - lint-metadata
-      - release-please
-    if: >-
-      !failure() && !cancelled() && (
-        github.event_name != 'pull_request' ||
-        (!github.event.pull_request.draft &&
-          startsWith(github.head_ref, 'release-please--') &&
-          github.event.pull_request.head.repo.full_name == github.repository)
-      )
-    runs-on: ubuntu-latest
-    outputs:
-      mode: ${{ steps.meta.outputs.mode }}
-      sha: ${{ steps.meta.outputs.sha }}
-      version: ${{ steps.meta.outputs.version }}
-      release-tag: ${{ steps.meta.outputs.release-tag }}
-    steps:
       - uses: actions/checkout@v7
 
       - name: Compute build metadata
         id: meta
         env:
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          TAG: ${{ needs.release-please.outputs.tag-name }}
+          TAG: ${{ steps.release.outputs.tag_name }}
         # language=Bash
         run: |
           set -euo pipefail
