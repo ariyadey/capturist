@@ -43,9 +43,11 @@ jobs:
       (github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
       !startsWith(github.event.workflow_run.head_commit.message, 'chore(main): release ') &&
       !startsWith(github.event.workflow_run.head_commit.message, 'chore: release ')) ||
       (github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       startsWith(github.head_ref, 'release-please--') &&
       github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
@@ -56,20 +58,12 @@ jobs:
       release-tag: ${{ steps.meta.outputs.release-tag }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: >-
-            ${{
-              github.event_name == 'workflow_run' && github.event.workflow_run.head_sha ||
-              github.event_name == 'pull_request' && github.event.pull_request.head.sha ||
-              github.sha
-            }}
 
       - name: Compute build metadata
         id: meta
         env:
           TARGET_SHA: >-
             ${{
-              github.event_name == 'workflow_run' && github.event.workflow_run.head_sha ||
               github.event_name == 'pull_request' && github.event.pull_request.head.sha ||
               github.sha
             }}
@@ -98,8 +92,6 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
 
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -156,8 +148,6 @@ jobs:
       snap-file: ${{ steps.build.outputs.snap }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
 
       - name: Download DEB artifact
         uses: actions/download-artifact@v8
@@ -194,7 +184,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.prepare.outputs.sha }}
           submodules: true
 
       - name: Pin Flatpak source to this commit
