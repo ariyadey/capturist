@@ -189,19 +189,14 @@ jobs:
       - lint-metadata
       - release-please
     if: >-
-      !failure() &&
-      !cancelled() &&
-      needs.frontend.result == 'success' &&
-      needs.backend.result == 'success' &&
-      needs.lint-metadata.result == 'success' &&
-      ((github.event_name == 'push' && needs.release-please.result == 'success') ||
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' &&
-      needs.pr-title.result == 'success' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.head_ref, 'release-please--') &&
-      !github.event.pull_request.draft &&
-      github.event.action != 'edited'))
+      !failure() && !cancelled() && (
+        github.event_name == 'push' ||
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' &&
+          !github.event.pull_request.draft &&
+          startsWith(github.head_ref, 'release-please--') &&
+          github.event.pull_request.head.repo.full_name == github.repository)
+      )
     runs-on: ubuntu-latest
     outputs:
       mode: ${{ steps.meta.outputs.mode }}
