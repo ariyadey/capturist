@@ -28,7 +28,7 @@ env:
 
 jobs:
   pr-title:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    if: &ready-pr github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
