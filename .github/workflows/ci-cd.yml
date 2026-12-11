@@ -38,7 +38,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   frontend:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: &not-draft-pr github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -65,7 +65,7 @@ jobs:
         run: npm test
 
   backend:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: *not-draft-pr
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -103,7 +103,7 @@ jobs:
         run: cargo test --locked
 
   lint-metadata:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: *not-draft-pr
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
