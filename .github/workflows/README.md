@@ -26,9 +26,9 @@ flowchart LR
 ```mermaid
 flowchart LR
     RP_READY["Mark Draft Release PR\n'Ready for review'"] --> RP_PRE["release.yml (preview)\n.deb + .rpm + .snap + .flatpak\n+ flathub-bundle"]
-    RP_PRE -.->|"smoke test artifacts,\nthen merge"| R_RP["release-please.yml\nCreates tag vX.Y.Z +\nGitHub Release"]
+    RP_PRE -.->|"smoke test artifacts,\nthen merge"| R_RP["release-please.yml\nCreates tag vX.Y.Z +\nDraft GitHub Release"]
     R_RP -->|"tag push fires release.yml"| R_REL["release.yml (release)\n.deb + .rpm + .snap + .flatpak\n+ flathub-bundle\nVersion: X.Y.Z"]
-    R_REL --> R_OUT(["Upload 4 files to GH Release\n+ Publish Snap to 'candidate'\n+ Upload flathub-bundle artifact"])
+    R_REL --> R_OUT(["Upload 4 files & publish GH Release\n+ Publish Snap to 'candidate'\n+ Upload flathub-bundle artifact"])
     R_OUT -.->|"manual after smoke test"| R_STABLE(["Promote Snap -> 'stable'\nUpdate Flathub repo"])
 ```
 
@@ -42,11 +42,11 @@ flowchart LR
 
 ## Workflow roles
 
-| Workflow             | Trigger                                                                               | Purpose                                                                                                                                                                                                                                   |
-| -------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yml`             | PR and `main` push                                                                    | 4 flat quality gates (`frontend` format/lint/build/test, `backend` fmt/clippy/test, semantic PR title check, `lint-metadata`). Skipped on `release-please` commits to `main`.                                                             |
-| `release-please.yml` | `main` push                                                                           | Derives the next version from Conventional Commits, opens/maintains a **Draft** release PR (`package.json`, `Cargo.toml`, `Cargo.lock`, `metainfo.xml`, `me.ariyadey.capturist.yml`), and on merge creates the `v*` tag + GitHub Release. |
-| `release.yml`        | `workflow_run` (after `CI` on `main`), ready `release-please` PR, `v*` tag, or manual | Single self-contained packaging & publishing workflow: `edge` (Snap only on `main` push), `preview` (all 4 formats + `flathub-bundle`, no publish), and `release` (all 4 formats to GH Release + Snap `candidate` + `flathub-bundle`).    |
+| Workflow             | Trigger                                                                               | Purpose                                                                                                                                                                                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`             | PR and `main` push                                                                    | 4 flat quality gates (`frontend` format/lint/build/test, `backend` fmt/clippy/test, semantic PR title check, `lint-metadata`). Skipped on `release-please` commits to `main`.                                                                           |
+| `release-please.yml` | `main` push                                                                           | Derives the next version from Conventional Commits, opens/maintains a **Draft** release PR (`package.json`, `Cargo.toml`, `Cargo.lock`, `metainfo.xml`, `me.ariyadey.capturist.yml`), and on merge creates `v*` tag + **Draft** GH Release.             |
+| `release.yml`        | `workflow_run` (after `CI` on `main`), ready `release-please` PR, `v*` tag, or manual | Single self-contained packaging & publishing workflow: `edge` (Snap only on `main` push), `preview` (all 4 formats + `flathub-bundle`, no publish), and `release` (uploads 4 files & publishes Draft GH Release + Snap `candidate` + `flathub-bundle`). |
 
 ## Shared composite actions
 
@@ -64,7 +64,7 @@ flowchart LR
 
 ## Release process (one sentence)
 
-Merge Conventional-Commits PRs to `main` (each passing merge publishes Snap `edge` and updates the Draft Release PR), click **Ready for review** on the Release PR to build & smoke-test all 4 formats + `flathub-bundle`, merge the Release PR (creates `v*` tag + GitHub Release + assets + Snap `candidate` + `flathub-bundle`), then promote `candidate → stable` and copy `flathub-bundle` into the Flathub repo.
+Merge Conventional-Commits PRs to `main` (each passing merge publishes Snap `edge` and updates the Draft Release PR), click **Ready for review** on the Release PR to build & smoke-test all 4 formats + `flathub-bundle`, merge the Release PR (creates `v*` tag + Draft GitHub Release → `release.yml` attaches all 4 assets and publishes the release atomically + Snap `candidate` + `flathub-bundle`), then promote `candidate → stable` and copy `flathub-bundle` into the Flathub repo.
 
 ## Secrets used
 

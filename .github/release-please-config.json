@@ -1,5 +1,7 @@
 {
   "skip-changelog": true,
+  "draft": true,
+  "force-tag-creation": true,
   "draft-pull-request": true,
   "packages": {
     ".": {

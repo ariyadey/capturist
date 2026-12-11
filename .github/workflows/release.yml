@@ -312,12 +312,12 @@ jobs:
         with:
           path: artifacts
 
-      - name: Upload artifacts to GitHub Release
+      - name: Upload artifacts and publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.prepare.outputs.release-tag }}
-          # No body passed: preserves the release notes/changelog written by
-          # release-please when it created this release.
+          # Reuses the draft release created by release-please (preserving its
+          # changelog), uploads all assets, and publishes it once uploads finish.
           files: |
             artifacts/deb/*.deb
             artifacts/rpm/*.rpm

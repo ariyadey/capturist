@@ -69,17 +69,19 @@ cargo test
     publishing. Mark the Draft Release PR **Ready for review** to smoke-test all packages
     before merging, or run manually on any branch via **Actions → Release → Run workflow**.
   - **Release (`v*` tag push)**: builds all four formats plus `flathub-bundle` with the
-    tag version, attaches `.deb`/`.rpm`/`.snap`/`.flatpak` to the GitHub Release created
-    by `release-please`, and publishes `.snap` to the Snap Store **`candidate`** channel.
+    tag version, attaches `.deb`/`.rpm`/`.snap`/`.flatpak` to the Draft GitHub Release
+    created by `release-please` and publishes it atomically, and publishes `.snap` to the
+    Snap Store **`candidate`** channel.
 - **release-please** (`.github/workflows/release-please.yml`) — watches `main`,
   derives the next version from Conventional Commits, and opens/maintains a **Draft**
   release pull request (`draft-pull-request: true`) that bumps `package.json`,
   `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, the single
   AppStream metainfo `<release>` entry (`x-release-please-version-date` /
   `x-release-please-version`), and `me.ariyadey.capturist.yml`
-  (`x-release-please-version`), and (when merged) creates the `v*` tag and a GitHub
-  Release with auto-generated release notes (`skip-changelog: true` keeps no
-  `CHANGELOG.md` file in the repo).
+  (`x-release-please-version`), and (when merged) creates the `v*` tag
+  (`force-tag-creation: true`) and a **Draft** GitHub Release (`draft: true`) with
+  auto-generated release notes (`skip-changelog: true` keeps no `CHANGELOG.md` file in
+  the repo).
 - **AppStream metainfo** — `me.ariyadey.capturist.metainfo.xml` holds a single `<release>`
   entry with a `<url type="details">` link to the GitHub Release (release history lives on
   GitHub Releases). It is updated solely by `release-please` and never mutated at build time.
@@ -110,10 +112,10 @@ Releases are driven entirely by **release-please**; no local tooling is required
    `flathub-bundle` as workflow artifacts so you can test every format before tagging.
    _(You can also test any branch on demand via Actions → Release → Run workflow.)_
 3. **Merge** the release PR once smoke-testing passes.
-4. On merge, `release-please` creates the tag `vX.Y.Z` and a GitHub Release with the
-   changelog notes. The tag push triggers `release.yml`, which builds all four formats
-   plus `flathub-bundle`, attaches the four packages to the GitHub Release, and publishes
-   the snap to **`candidate`**.
+4. On merge, `release-please` creates the tag `vX.Y.Z` and a **Draft** GitHub Release
+   with the changelog notes. The tag push triggers `release.yml`, which builds all four
+   formats plus `flathub-bundle`, uploads the four packages and publishes the GitHub
+   Release atomically, and publishes the snap to **`candidate`**.
 5. **Promote to stable** after verifying `candidate`:
 
    ```bash
