@@ -3,7 +3,9 @@ use crate::shared::error::AppResult;
 use anyhow::Context;
 use ipc::events::CustomEvent;
 use std::fmt;
-use tauri::{AppHandle, Listener, Manager, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, EventTarget, Listener, Manager, WebviewWindow, WebviewWindowBuilder,
+};
 
 /// Represents the different types of windows that can be opened in the application.
 #[derive(Debug, Eq, PartialEq, Hash)]
@@ -143,5 +145,103 @@ fn create_window(window_label: WindowLabel, app_handle: &AppHandle) -> AppResult
         .ok_or(tauri::Error::WebviewNotFound)?;
     let window = WebviewWindowBuilder::from_config(app_handle, window_config)?.build()?;
 
+    if window_label == WindowLabel::QuickAdd {
+        attach_quick_add_deactivation_listener(&window)?;
+    }
+
     Ok(window)
+}
+
+/// Emits `CustomEvent::QuickAddDeactivated` to the Quick-Add webview when its toplevel window is
+/// deactivated (user switches to another application/window).
+///
+/// On Linux (Wayland/EWMH X11), this listens to GTK's `window-state-event` (`GDK_WINDOW_STATE_FOCUSED`)
+/// instead of `focus-out-event` (`tauri://blur`) so transient compositor modal grabs such as GNOME
+/// Shell's `Super+Space` keyboard layout switcher do not dismiss the Quick-Add dialog.
+#[cfg(target_os = "linux")]
+fn attach_quick_add_deactivation_listener(window: &WebviewWindow) -> AppResult<()> {
+    use gtk::prelude::WidgetExt;
+
+    let gtk_window = window.gtk_window()?;
+    let window_handle = window.clone();
+    gtk_window.connect_window_state_event(move |_, event| {
+        if is_window_deactivated(event.changed_mask(), event.new_window_state()) {
+            let _ = window_handle
+                .emit_to(
+                    EventTarget::webview_window(window_handle.label()),
+                    &CustomEvent::QuickAddDeactivated.to_string(),
+                    (),
+                )
+                .inspect_err(|e| log::error!("Failed to emit quick-add deactivation: {e:?}"));
+        }
+        gtk::glib::Propagation::Proceed
+    });
+
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn attach_quick_add_deactivation_listener(window: &WebviewWindow) -> AppResult<()> {
+    let window_handle = window.clone();
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::Focused(false) = event {
+            let _ = window_handle
+                .emit_to(
+                    EventTarget::webview_window(window_handle.label()),
+                    &CustomEvent::QuickAddDeactivated.to_string(),
+                    (),
+                )
+                .inspect_err(|e| log::error!("Failed to emit quick-add deactivation: {e:?}"));
+        }
+    });
+
+    Ok(())
+}
+
+/// Returns `true` when a GTK `window-state-event` represents a transition from activated to
+/// deactivated (`GDK_WINDOW_STATE_FOCUSED` changed and is no longer set).
+#[cfg(target_os = "linux")]
+fn is_window_deactivated(
+    changed_mask: gtk::gdk::WindowState,
+    new_state: gtk::gdk::WindowState,
+) -> bool {
+    changed_mask.contains(gtk::gdk::WindowState::FOCUSED)
+        && !new_state.contains(gtk::gdk::WindowState::FOCUSED)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::is_window_deactivated;
+    use gtk::gdk::WindowState;
+
+    #[test]
+    fn detects_deactivation_when_focused_flag_is_cleared() {
+        assert!(is_window_deactivated(
+            WindowState::FOCUSED,
+            WindowState::MAXIMIZED,
+        ));
+        assert!(is_window_deactivated(
+            WindowState::FOCUSED | WindowState::ABOVE,
+            WindowState::empty(),
+        ));
+    }
+
+    #[test]
+    fn ignores_activation_and_unrelated_window_state_changes() {
+        // Window gained activation
+        assert!(!is_window_deactivated(
+            WindowState::FOCUSED,
+            WindowState::FOCUSED | WindowState::MAXIMIZED,
+        ));
+        // Unrelated state change while still activated (e.g., maximized)
+        assert!(!is_window_deactivated(
+            WindowState::MAXIMIZED,
+            WindowState::FOCUSED | WindowState::MAXIMIZED,
+        ));
+        // Unrelated state change while already deactivated (e.g., withdrawn on initial setup)
+        assert!(!is_window_deactivated(
+            WindowState::WITHDRAWN,
+            WindowState::empty(),
+        ));
+    }
 }

@@ -11,6 +11,9 @@ pub enum CustomEvent {
     Authentication,
     /// Emitted to trigger a quick add action for creating new tasks.
     QuickAdd,
+    /// Emitted when the Quick-Add window loses toplevel activation (e.g., user switches to another
+    /// window), excluding transient compositor grabs like GNOME Shell's keyboard layout switcher.
+    QuickAddDeactivated,
     /// Emitted when an autostart-related action occurs, e.g., enabling/disabling autostart.
     Autostart,
 }
@@ -20,6 +23,7 @@ impl fmt::Display for CustomEvent {
         match self {
             CustomEvent::Authentication => write!(f, "authentication"),
             CustomEvent::QuickAdd => write!(f, "quick-add"),
+            CustomEvent::QuickAddDeactivated => write!(f, "quick-add-deactivated"),
             CustomEvent::Autostart => write!(f, "autostart"),
         }
     }
