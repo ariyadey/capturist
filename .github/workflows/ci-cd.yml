@@ -158,10 +158,6 @@ jobs:
           exit "$status"
 
   release-please:
-    needs:
-      - frontend
-      - backend
-      - lint-metadata
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
