@@ -84,3 +84,7 @@ jobs:
         with:
           snap: artifacts/snap/${{ needs.package.outputs.snap-file }}
           release: candidate
+
+      # TODO: Once flathub/me.ariyadey.capturist exists, optionally open a PR
+      # with flathub-bundle automatically using a token with access to the
+      # Flathub repo (or keep manual to smoke-test before shipping).
