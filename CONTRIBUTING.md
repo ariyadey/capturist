@@ -55,11 +55,11 @@ cargo test
 
 > 📊 Full flow diagram: [.github/workflows/README.md](.github/workflows/README.md)
 
-- **CI** (`.github/workflows/ci.yml`) — runs on every PR and push to `main`:
-  fast quality gates (`frontend` lint/format/test/build, `backend` fmt/clippy/test,
-  semantic PR title check, and `appstreamcli` validation). PRs never package or publish.
-  On normal pushes to `main` (skipping `release-please` release commits), CI calls
-  `_package.yml` with `<version>+git.<sha>` and publishes the snap to the Snap Store
+- **CI** (`.github/workflows/ci.yml`) — runs on every PR and normal push to `main`
+  (skipped on post-merge `release-please` release commits): fast quality gates
+  (`frontend` lint/format/test/build, `backend` fmt/clippy/test, semantic PR title check,
+  and `appstreamcli` validation). PRs never package or publish. On normal pushes to `main`,
+  CI calls `_package.yml` with `<version>+git.<sha>` and publishes the snap to the Snap Store
   **`edge`** channel.
 - **Package** (`.github/workflows/_package.yml`) — reusable workflow shared by `ci.yml`
   and `release.yml`. Builds `.deb`/`.rpm` on `ubuntu-22.04`, wraps the `.deb` into a
