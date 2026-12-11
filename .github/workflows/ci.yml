@@ -92,11 +92,11 @@ jobs:
 
       - name: Lint Rust
         working-directory: src-tauri
-        run: cargo clippy -- -D warnings
+        run: cargo clippy --locked -- -D warnings
 
       - name: Run backend tests
         working-directory: src-tauri
-        run: cargo test
+        run: cargo test --locked
 
   lint-metadata:
     runs-on: ubuntu-latest

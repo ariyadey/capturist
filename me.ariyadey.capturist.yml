@@ -65,7 +65,7 @@ modules:
         npm install --offline --no-audit --no-fund
 
         # 2. Build the app in release mode without bundling (runs the tauri beforeBuildCommand "npm run build")
-        npm run tauri -- build --no-bundle
+        npm run tauri -- build --no-bundle -- --locked
 
         # 3. Install the application binary
         install -D -m 755 src-tauri/target/release/capturist /app/bin/capturist
