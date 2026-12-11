@@ -53,17 +53,17 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Lint frontend
-        run: npm run lint
-
       - name: Check formatting
         run: npm run format:check
 
-      - name: Run frontend tests
-        run: npm test
+      - name: Lint frontend
+        run: npm run lint
 
       - name: Build frontend
         run: npm run build
+
+      - name: Run frontend tests
+        run: npm test
 
   backend:
     if: *not-release-please-push
