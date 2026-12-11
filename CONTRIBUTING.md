@@ -53,7 +53,7 @@ cargo test
 
 ## CI/CD Pipelines
 
-> 📊 Full flow diagram: [docs/ci-cd-flow.md](docs/ci-cd-flow.md)
+> 📊 Full flow diagram: [.github/workflows/README.md](.github/workflows/README.md)
 
 - **CI** (`.github/workflows/ci.yml`) — runs on every PR and push to `main`:
   fast quality gates (`frontend` lint/format/test/build, `backend` fmt/clippy/test,
