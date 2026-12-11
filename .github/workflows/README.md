@@ -1,13 +1,12 @@
 # CI/CD Flow
 
-> Companion reference for `.github/workflows/` and `.github/actions/`. A single unified workflow (`ci-cd.yml`) gates every package build and publish behind CI; only Snap `stable` promotion and Flathub repo updates are manual.
+> Companion reference for `.github/workflows/ci-cd.yml`. A single self-contained workflow gates every package build and publish behind CI; only Snap `stable` promotion and Flathub repo updates are manual.
 
 ```mermaid
 flowchart LR
   subgraph S1["1. Pull Request"]
     direction LR
-    PR_DRAFT["Draft PR<br/>(normal or release)"] --> PR_SKIP["Skipped<br/>(no CI, no packaging)"]
-    PR_IN["Ready PR to main"] --> PR_CI["CI jobs<br/>(pr-title, frontend, backend, lint-metadata)"]
+    PR_IN["PR to main<br/>(normal or draft release)"] --> PR_CI["CI jobs<br/>(pr-title, frontend, backend, lint-metadata)"]
   end
 
   subgraph S2["2. Merge to main (normal commit)"]
@@ -45,15 +44,9 @@ flowchart LR
 
 | Stage            | When it runs                                                             | Responsibility                                                                                                                                                                          |
 | ---------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **CI jobs**      | Every non-draft PR, `main` push, or manual dispatch (draft PRs skipped)  | 4 quality gates: `pr-title` (PRs only), `frontend` (format/lint/build/test), `backend` (fmt/clippy/test), and `lint-metadata` (AppStream + version parity/consistency).                 |
+| **CI jobs**      | Every PR, `main` push, or manual dispatch                                | 4 quality gates: `pr-title` (PRs only), `frontend` (format/lint/build/test), `backend` (fmt/clippy/test), and `lint-metadata` (AppStream + version parity/consistency).                 |
 | `release-please` | `push` to `main` (in parallel with CI)                                   | Derives the next version from Conventional Commits, opens/maintains a **Draft** release PR, and on release merge creates `v*` tag (`tag_name`) + **Draft** GH Release.                  |
 | **Packaging**    | After CI passes (plus `release-please` on `main`, ready PR, or dispatch) | 3 modes: `edge` (Snap only on normal `main` push), `preview` (all 4 formats + `flathub-bundle`, no publish), and `release` (uploads 4 files & publishes GH Release + Snap `candidate`). |
-
-## Shared composite actions
-
-| Action                     | Role                                                                              |
-| -------------------------- | --------------------------------------------------------------------------------- |
-| `generate-flatpak-sources` | Regenerates offline `flatpak/cargo-sources.json` and `flatpak/node-sources.json`. |
 
 ## Snap Store channels
 

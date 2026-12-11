@@ -58,9 +58,9 @@ cargo test
 - **Unified CI/CD** (`.github/workflows/ci-cd.yml`) — a single pipeline where every
   packaging and publishing step depends on passing CI:
   - **CI gates** (`pr-title`, `frontend` format/lint/build/test, `backend` fmt/clippy/test,
-    and `lint-metadata` AppStream/version validation) — run on every non-draft PR, every
-    push to `main`, and manual `workflow_dispatch`. **Draft PRs** (both normal and
-    `release-please`) skip CI and packaging until marked **Ready for review**.
+    and `lint-metadata` AppStream/version validation) — run on every PR, every push to
+    `main`, and manual `workflow_dispatch`. Packaging stays skipped on normal and draft
+    PRs until a Release PR is marked **Ready for review**.
   - **release-please** — runs on `push` to `main` in parallel with CI, derives the next
     version from Conventional Commits, opens/maintains a **Draft** release pull request
     (`draft-pull-request: true`) bumping `package.json`, `package-lock.json`,

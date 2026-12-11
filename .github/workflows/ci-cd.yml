@@ -28,7 +28,7 @@ env:
 
 jobs:
   pr-title:
-    if: &ready-pr github.event_name == 'pull_request' && !github.event.pull_request.draft
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
@@ -38,7 +38,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   frontend:
-    if: &not-draft-pr github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -65,7 +64,6 @@ jobs:
         run: npm test
 
   backend:
-    if: *not-draft-pr
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -103,7 +101,6 @@ jobs:
         run: cargo test --locked
 
   lint-metadata:
-    if: *not-draft-pr
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -351,7 +348,23 @@ jobs:
           grep -q "commit: ${BUILD_SHA}" "$MANIFEST"
 
       - name: Generate Flatpak offline dependency manifests
-        uses: ./.github/actions/generate-flatpak-sources
+        # language=Bash
+        run: |
+          set -euo pipefail
+          WORK_DIR=$(mktemp -d)
+          trap 'rm -rf "$WORK_DIR"' EXIT
+
+          git clone --depth 1 https://github.com/flatpak/flatpak-builder-tools.git "$WORK_DIR/tools"
+          python3 -m pip install --quiet --target "$WORK_DIR/deps" aiohttp tomlkit pyyaml
+
+          mkdir -p flatpak
+          export PYTHONPATH="$WORK_DIR/deps:$WORK_DIR/tools/node${PYTHONPATH:+:$PYTHONPATH}"
+
+          python3 "$WORK_DIR/tools/cargo/flatpak-cargo-generator.py" \
+            src-tauri/Cargo.lock -o flatpak/cargo-sources.json
+
+          python3 -m flatpak_node_generator \
+            npm package-lock.json -o flatpak/node-sources.json
 
       - name: Lint Flatpak manifest and AppStream metadata
         # language=Bash
