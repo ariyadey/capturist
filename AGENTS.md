@@ -62,4 +62,4 @@ cargo test
 - **Snap single-instance name:** the DBus name in `snapcraft.yaml` must exactly match the pinned plugin's runtime name (`me.ariyadey.capturist.SingleInstance` for `tauri-plugin-single-instance` v2.4.3).
 - **Todoist OAuth:** PKCE public client, no secret. Access tokens expire in 1h; refresh tokens rotate, so never replay one; deduplicate concurrent refreshes.
 - **Angular build:** keep `undici`, `fs`, `path` in `angular.json` `externalDependencies`, or the production bundle fails on Node-only SDK imports.
-- **Flatpak CI:** `_package.yml` rewrites the `capturist` git source in `me.ariyadey.capturist.yml` to the build commit (`commit:` for dev builds; `tag:` + `commit:` for `v*` releases) via `sed` + `grep` guard; do not depend on the tag existing during dev builds.
+- **Flatpak CI:** `release.yml` rewrites the `capturist` git source in `me.ariyadey.capturist.yml` to the build commit (`commit:` + `disable-shallow-clone: true` for preview/manual builds; `tag:` + `commit:` for `v*` releases) via `sed` + `grep` guard; do not depend on the tag existing during preview builds.
