@@ -164,7 +164,6 @@ jobs:
       contents: write
       pull-requests: write
     outputs:
-      release-created: ${{ steps.release.outputs.release_created }}
       tag-name: ${{ steps.release.outputs.tag_name }}
     steps:
       - name: Run release-please
@@ -178,7 +177,7 @@ jobs:
           manifest-file: .github/.release-please-manifest.json
 
   # Modes (all gated on passing CI):
-  # - edge:    normal push to main (release-please created no release) -> build .deb/.snap, publish Snap to edge
+  # - edge:    normal push to main (release-please created no tag) -> build .deb/.snap, publish Snap to edge
   # - preview: ready release-please PR or manual dispatch -> build all 4 formats + flathub-bundle (no publish)
   # - release: release push to main (release-please created v* tag + draft release) -> build all 4 formats + flathub-bundle, publish GH Release + Snap candidate
   prepare:
@@ -190,10 +189,8 @@ jobs:
       - release-please
     if: >-
       !failure() && !cancelled() && (
-        github.event_name == 'push' ||
-        github.event_name == 'workflow_dispatch' ||
-        (github.event_name == 'pull_request' &&
-          !github.event.pull_request.draft &&
+        github.event_name != 'pull_request' ||
+        (!github.event.pull_request.draft &&
           startsWith(github.head_ref, 'release-please--') &&
           github.event.pull_request.head.repo.full_name == github.repository)
       )
@@ -209,36 +206,25 @@ jobs:
       - name: Compute build metadata
         id: meta
         env:
-          TARGET_SHA: >-
-            ${{
-              github.event_name == 'pull_request' && github.event.pull_request.head.sha ||
-              github.sha
-            }}
-          RELEASE_CREATED: ${{ needs.release-please.outputs.release-created }}
-          RELEASE_TAG: ${{ needs.release-please.outputs.tag-name }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          TAG: ${{ needs.release-please.outputs.tag-name }}
         # language=Bash
         run: |
           set -euo pipefail
-          BASE=$(jq -r '.version' package.json)
-          echo "sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
-
-          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${RELEASE_CREATED}" = "true" ]; then
-            if [ -z "${RELEASE_TAG}" ]; then
-              echo "::error::release-please reported release_created=true without a tag_name"
-              exit 1
-            fi
-            echo "mode=release" >> "$GITHUB_OUTPUT"
-            echo "release-tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
-            echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
-          elif [ "${GITHUB_EVENT_NAME}" = "push" ]; then
-            echo "mode=edge" >> "$GITHUB_OUTPUT"
-            echo "release-tag=" >> "$GITHUB_OUTPUT"
-            echo "version=${BASE}+git.${TARGET_SHA:0:7}" >> "$GITHUB_OUTPUT"
+          if [ -n "$TAG" ]; then
+            MODE="release"
+            VERSION="${TAG#v}"
           else
-            echo "mode=preview" >> "$GITHUB_OUTPUT"
-            echo "release-tag=" >> "$GITHUB_OUTPUT"
-            echo "version=${BASE}+git.${TARGET_SHA:0:7}" >> "$GITHUB_OUTPUT"
+            MODE=$([ "$GITHUB_EVENT_NAME" = "push" ] && echo "edge" || echo "preview")
+            VERSION="$(jq -r '.version' package.json)+git.${SHA:0:7}"
           fi
+
+          {
+            echo "mode=${MODE}"
+            echo "sha=${SHA}"
+            echo "version=${VERSION}"
+            echo "release-tag=${TAG}"
+          } >> "$GITHUB_OUTPUT"
 
   build-tauri:
     needs: prepare

@@ -13,7 +13,7 @@ flowchart LR
   subgraph S2["2. Merge to main (normal commit)"]
     direction LR
     M_IN["Merged to main<br/>(normal commit)"] --> M_CI["CI jobs"]
-    M_IN --> M_RP["release-please<br/>Opens / updates Draft Release PR<br/>(release_created = false)"]
+    M_IN --> M_RP["release-please<br/>Opens / updates Draft Release PR"]
     M_CI --> M_EDGE["edge mode<br/>build-tauri -> build-snap<br/>Version: X.Y.Z+git.sha"]
     M_RP --> M_EDGE
     M_EDGE --> M_SNAP["Snap Store: edge"]
@@ -25,7 +25,7 @@ flowchart LR
     RP_CI --> RP_PRE["preview mode<br/>.deb + .rpm + .snap + .flatpak<br/>+ flathub-bundle"]
     RP_PRE -.->|"smoke test artifacts,<br/>then merge"| R_IN["Merged to main<br/>(release commit)"]
     R_IN --> R_CI["CI jobs on main"]
-    R_IN --> R_RP["release-please<br/>Creates tag vX.Y.Z +<br/>Draft GitHub Release<br/>(release_created = true)"]
+    R_IN --> R_RP["release-please<br/>Creates tag vX.Y.Z +<br/>Draft GitHub Release"]
     R_CI --> R_REL["release mode<br/>.deb + .rpm + .snap + .flatpak<br/>+ flathub-bundle<br/>Version: X.Y.Z"]
     R_RP --> R_REL
     R_REL --> R_GH["GitHub Release<br/>uploads 4 files & publishes"]
@@ -46,7 +46,7 @@ flowchart LR
 | Stage            | When it runs                                                             | Responsibility                                                                                                                                                                          |
 | ---------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **CI jobs**      | Every non-draft PR, `main` push, or manual dispatch (draft PRs skipped)  | 4 quality gates: `pr-title` (PRs only), `frontend` (format/lint/build/test), `backend` (fmt/clippy/test), and `lint-metadata` (AppStream + version parity/consistency).                 |
-| `release-please` | `push` to `main` (in parallel with CI)                                   | Derives the next version from Conventional Commits, opens/maintains a **Draft** release PR, and on release merge creates `v*` tag + **Draft** GH Release (`release_created=true`).      |
+| `release-please` | `push` to `main` (in parallel with CI)                                   | Derives the next version from Conventional Commits, opens/maintains a **Draft** release PR, and on release merge creates `v*` tag (`tag_name`) + **Draft** GH Release.                  |
 | **Packaging**    | After CI passes (plus `release-please` on `main`, ready PR, or dispatch) | 3 modes: `edge` (Snap only on normal `main` push), `preview` (all 4 formats + `flathub-bundle`, no publish), and `release` (uploads 4 files & publishes GH Release + Snap `candidate`). |
 
 ## Shared composite actions

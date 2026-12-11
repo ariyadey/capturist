@@ -71,7 +71,7 @@ cargo test
     (`draft: true`, `skip-changelog: true`).
   - **Packaging & publishing** — runs directly after CI (and `release-please` on `main`)
     in three modes:
-    - **Edge (normal `main` push where `release_created != 'true'`)**: builds `.deb` on
+    - **Edge (normal `main` push, no tag created)**: builds `.deb` on
       `ubuntu-22.04`, wraps it into `.snap` (`<version>+git.<sha>`), and publishes to the
       Snap Store **`edge`** channel (skips Flatpak for speed).
     - **Preview (ready `release-please` PR or manual `workflow_dispatch`)**: builds
@@ -79,7 +79,7 @@ cargo test
       without publishing. Mark the Draft Release PR **Ready for review** to run CI and
       smoke-test all packages before merging, or run manually on any branch via
       **Actions → CI/CD → Run workflow**.
-    - **Release (release merge to `main` where `release_created == 'true'`)**: builds all
+    - **Release (release merge to `main`, `v*` tag created)**: builds all
       four formats plus `flathub-bundle` with the new tag version, attaches
       `.deb`/`.rpm`/`.snap`/`.flatpak` to the Draft GitHub Release created by
       `release-please` and publishes it atomically, and publishes `.snap` to the Snap
