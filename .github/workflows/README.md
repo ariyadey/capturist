@@ -1,81 +1,66 @@
-# Capturist CI/CD Flow
+# CI/CD Flow
 
-> Companion reference for `.github/workflows/` and `.github/actions/`. Three thin trigger workflows delegate all packaging to one shared reusable workflow (`_package.yml`); only Snap `stable` promotion and Flathub repo updates are manual.
-
-### 1. Open / Update a PR (before merge)
+> Companion reference for `.github/workflows/ci-cd.yml`. A single self-contained workflow gates every package build and publish behind CI; only Snap `stable` promotion and Flathub repo updates are manual.
 
 ```mermaid
 flowchart LR
-    PR_IN["PR to main"] --> PR_CI["ci.yml\nFast checks only\n(lint, fmt, test, build, PR title, appstream)"]
-    PR_CI --> PR_OUT(["Green checks on PR\nNO packaging, NO publish"])
+  subgraph S1["1. Pull Request"]
+    direction LR
+    PR_IN["PR to main<br/>(normal or draft release)"] --> PR_CI["CI jobs<br/>(pr-title, frontend, backend, lint-metadata)"]
+  end
+
+  subgraph S2["2. Merge to main (normal commit)"]
+    direction LR
+    M_IN["Merged to main<br/>(normal commit)"] --> M_CI["CI jobs"]
+    M_IN --> M_RP["release-please<br/>Opens / updates Draft Release PR"]
+    M_CI --> M_EDGE["edge mode<br/>build-tauri -> build-snap<br/>Version: X.Y.Z+git.sha"]
+    M_RP --> M_EDGE
+    M_EDGE --> M_SNAP["Snap Store: edge"]
+  end
+
+  subgraph S3["3. Ready Release PR & Release"]
+    direction LR
+    RP_READY["Mark Draft Release PR<br/>'Ready for review'"] --> RP_CI["CI jobs"]
+    RP_CI --> RP_PRE["preview mode<br/>.deb + .rpm + .snap + .flatpak<br/>+ flathub-bundle"]
+    RP_PRE -.->|"smoke test artifacts,<br/>then merge"| R_IN["Merged to main<br/>(release commit)"]
+    R_IN --> R_CI["CI jobs on main"]
+    R_IN --> R_RP["release-please<br/>Creates tag vX.Y.Z +<br/>Draft GitHub Release"]
+    R_CI --> R_REL["release mode<br/>.deb + .rpm + .snap + .flatpak<br/>+ flathub-bundle<br/>Version: X.Y.Z"]
+    R_RP --> R_REL
+    R_REL --> R_GH["GitHub Release<br/>uploads 4 files & publishes"]
+    R_REL --> R_SNAP["Snap Store: candidate"]
+    R_SNAP -.->|"manual<br/>snapcraft promote"| R_STABLE["Snap Store: stable"]
+    R_REL -.->|"manual: copy flathub-bundle<br/>into Flathub repo"| R_FH["Flathub"]
+  end
+
+  subgraph S4["4. Manual Dispatch"]
+    direction LR
+    MAN_IN["Actions -> CI/CD<br/>-> Run workflow"] --> MAN_CI["CI jobs"]
+    MAN_CI --> MAN_PKG["preview mode<br/>.deb + .rpm + .snap + .flatpak<br/>+ flathub-bundle<br/>Version: X.Y.Z+git.sha"]
+  end
 ```
 
-### 2. Merge a normal PR into `main`
+## Workflow stages (`ci-cd.yml`)
 
-```mermaid
-flowchart LR
-    M_IN["Merged to main\n(normal commit)"] --> M_CI["ci.yml\nFast checks"]
-    M_CI --> M_PKG["Calls _package.yml\nVersion: X.Y.Z+git.sha"]
-    M_PKG --> M_OUT(["Publish Snap to 'edge'"])
-
-    M_IN --> M_RP["release-please.yml\nOpens / updates Release PR"]
-```
-
-### 3. Merge the `release-please` PR (real release)
-
-```mermaid
-flowchart LR
-    R_IN["Merge Release PR"] --> R_RP["release-please.yml\nCreates tag vX.Y.Z +\nGitHub Release"]
-    R_RP -->|"tag push fires release.yml"| R_PKG["release.yml\nCalls _package.yml\nVersion: X.Y.Z"]
-    R_PKG --> R_OUT(["Upload 4 files to GH Release\n+ Publish Snap to 'candidate'\n+ Upload flathub-bundle artifact"])
-    R_OUT -.->|"manual after smoke test"| R_STABLE(["Promote Snap -> 'stable'\nUpdate Flathub repo"])
-```
-
-### 4. Manual packaging test (on-demand, any branch)
-
-```mermaid
-flowchart LR
-    MAN_IN["Actions -> Release\n-> Run workflow"] --> MAN_PKG["release.yml\nCalls _package.yml\nVersion: X.Y.Z+git.sha"]
-    MAN_PKG --> MAN_OUT(["Download 4 artifacts\nNO publish"])
-```
-
-### Shared `_package.yml` (called by lanes 2, 3, and 4)
-
-```mermaid
-flowchart LR
-    PKG_IN(["_package.yml\n(workflow_call)"]) --> P_TAURI["build-tauri (ubuntu-22.04)\n.deb + .rpm"]
-    P_TAURI --> P_SNAP["build-snap (ubuntu-latest)\nwraps .deb + craftctl version\n.snap"]
-    PKG_IN --> P_FLAT["build-flatpak (GNOME 50 container)\noffline sources + lint + .flatpak\n(+ flathub-bundle on v* tag)"]
-```
-
-## Workflow roles
-
-| Workflow             | Trigger                                    | Purpose                                                                                                                                                                                                                                                          |
-| -------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yml`             | PR and `main` push                         | Fast quality gates (`frontend` lint/format/test/build, `backend` fmt/clippy/test, semantic PR title check, `appstreamcli`). On normal pushes to `main`, calls `_package.yml` and publishes `.snap` to **`edge`**. Skipped on `release-please` commits to `main`. |
-| `release-please.yml` | `main` push                                | Derives the next version from Conventional Commits, opens/maintains a release PR (`package.json`, `Cargo.toml`, `metainfo.xml`, `me.ariyadey.capturist.yml`), and on merge creates the `v*` tag + GitHub Release with release notes.                             |
-| `release.yml`        | Manual `workflow_dispatch` **or** `v*` tag | Manual = calls `_package.yml` to build all 4 formats as downloadable artifacts (no publish). `v*` tag = calls `_package.yml` (with `flathub-bundle`), attaches all 4 formats to the GitHub Release, and publishes `.snap` to **`candidate`**.                    |
-| `_package.yml`       | Reusable (`workflow_call`)                 | Single source of truth for building `.deb`, `.rpm`, `.snap` (version overridden via `craftctl` when `snap-version.txt` is present), and `.flatpak` (with offline sources + `flatpak-builder-lint`).                                                              |
-
-## Shared composite actions
-
-| Action                     | Role                                                                              |
-| -------------------------- | --------------------------------------------------------------------------------- |
-| `generate-flatpak-sources` | Regenerates offline `flatpak/cargo-sources.json` and `flatpak/node-sources.json`. |
+| Stage            | When it runs                                                             | Responsibility                                                                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **CI jobs**      | Every PR, `main` push, or manual dispatch                                | 4 quality gates: `pr-title` (PRs only), `frontend` (format/lint/build/test), `backend` (fmt/clippy/test), and `lint-metadata` (AppStream + version parity/consistency).                 |
+| `release-please` | `push` to `main` (in parallel with CI)                                   | Derives the next version from Conventional Commits, opens/maintains a **Draft** release PR, and on release merge creates `v*` tag (`tag_name`) + **Draft** GH Release.                  |
+| **Packaging**    | After CI passes (plus `release-please` on `main`, ready PR, or dispatch) | 3 modes: `edge` (Snap only on normal `main` push), `preview` (all 4 formats + `flathub-bundle`, no publish), and `release` (uploads 4 files & publishes GH Release + Snap `candidate`). |
 
 ## Snap Store channels
 
 | Channel     | Content                                              | When                                                                           |
 | ----------- | ---------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `edge`      | Every merged `main` commit, unique version per build | Automatic, **only on normal merge to `main`** (never on PRs)                   |
-| `candidate` | Release candidate built from a `v*` tag              | On `v*` tag push                                                               |
+| `edge`      | Every merged `main` commit, unique version per build | Automatic after CI passes on a normal merge to `main` (never on PRs)           |
+| `candidate` | Release candidate built from a `release-please` tag  | Automatic after CI + `release-please` pass on a release merge to `main`        |
 | `stable`    | The tested release                                   | Manually promoted (`snapcraft promote capturist --from candidate --to stable`) |
 
 ## Release process (one sentence)
 
-Optionally test packages via _Actions → Release → Run workflow_, merge Conventional-Commits PRs to `main`, merge the `release-please` PR (creates `v*` tag + GitHub Release + assets + Snap `candidate` + `flathub-bundle` artifact), then promote `candidate → stable` after smoke testing and copy `flathub-bundle` into the Flathub repo.
+Merge Conventional-Commits PRs to `main` (`release-please` updates the Draft Release PR in parallel with CI, and each passing merge publishes Snap `edge`), click **Ready for review** on the Release PR to run CI and build all 4 formats + `flathub-bundle` for smoke-testing, merge the Release PR (`CI` and `release-please` run in parallel, creating `v*` tag + Draft GitHub Release → once both pass, builds all 4 formats, attaches them & publishes the release atomically + Snap `candidate` + `flathub-bundle`), then promote `candidate → stable` and copy `flathub-bundle` into the Flathub repo.
 
 ## Secrets used
 
 - `SNAPCRAFT_STORE_CREDENTIALS` — Snap Store publishing (`edge`/`candidate`).
-- `RELEASE_PLEASE_TOKEN` — a fine-grained PAT (`Contents: write`, `Pull requests: write`); required so the tag `release-please` creates can trigger `release.yml`.
+- `RELEASE_PLEASE_TOKEN` — a fine-grained PAT (`Contents: write`, `Pull requests: write`); keeps updates that `release-please` pushes to a ready Release PR able to trigger CI and preview builds.

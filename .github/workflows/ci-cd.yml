@@ -1,0 +1,479 @@
+name: CI/CD
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - edited
+      - ready_for_review
+  workflow_dispatch:
+
+concurrency:
+  group: ci-cd-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+permissions:
+  contents: read
+
+env:
+  NPM_CONFIG_AUDIT: false
+  NPM_CONFIG_FUND: false
+
+jobs:
+  pr-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    steps:
+      - uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+          cache: "npm"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Lint frontend
+        run: npm run lint
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Run frontend tests
+        run: npm test
+
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Check Rust formatting
+        working-directory: src-tauri
+        run: cargo fmt --check
+
+      - name: Install system dependencies
+        # language=Bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: Lint Rust
+        working-directory: src-tauri
+        run: cargo clippy --locked -- -D warnings
+
+      - name: Run backend tests
+        working-directory: src-tauri
+        run: cargo test --locked
+
+  lint-metadata:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install appstream
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq appstream
+
+      - name: Validate AppStream metadata
+        run: appstreamcli validate --pedantic me.ariyadey.capturist.metainfo.xml
+
+      - name: Check Tauri npm/Cargo version parity
+        # language=Bash
+        run: |
+          status=0
+          while read -r pkg npm_ver; do
+            name="${pkg#@tauri-apps/}"
+            [[ "$name" == "api" ]] && crate="tauri" || crate="tauri-$name"
+            cargo_ver=$(awk -v c="\"$crate\"" '$0 == "name = " c { getline; gsub(/"/, "", $3); print $3; exit }' src-tauri/Cargo.lock)
+            if [[ "${npm_ver%.*}" != "${cargo_ver%.*}" ]]; then
+              echo "mismatch: $pkg $npm_ver != $crate ${cargo_ver:-missing}" >&2
+              status=1
+            else
+              echo "ok  $pkg $npm_ver = $crate $cargo_ver"
+            fi
+          done < <(jq -r '.packages | to_entries[] | select(.key | test("^node_modules/@tauri-apps/(api|plugin-[^/]+)$")) | "\(.key | sub("^node_modules/"; "")) \(.value.version)"' package-lock.json)
+          exit $status
+
+      - name: Check version consistency across release files
+        # language=Bash
+        run: |
+          set -euo pipefail
+          expected=$(jq -r '.version' package.json)
+          status=0
+          check() {
+            local label="$1" actual="$2"
+            if [[ "$actual" != "$expected" ]]; then
+              echo "mismatch: $label is '${actual:-missing}', expected '$expected'" >&2
+              status=1
+            else
+              echo "ok  $label = $actual"
+            fi
+          }
+
+          check "package-lock.json (.version)" "$(jq -r '.version' package-lock.json)"
+          check 'package-lock.json (.packages[""].version)' "$(jq -r '.packages[""].version' package-lock.json)"
+          check ".github/.release-please-manifest.json" "$(jq -r '."."' .github/.release-please-manifest.json)"
+          check "src-tauri/Cargo.toml" "$(awk -F'"' '/^\[package\]/{p=1;next} /^\[/{p=0} p && /^version[[:space:]]*=/{print $2; exit}' src-tauri/Cargo.toml)"
+          check "src-tauri/Cargo.lock" "$(awk '$0 == "name = \"capturist\"" { getline; gsub(/"/, "", $3); print $3; exit }' src-tauri/Cargo.lock)"
+          check "metainfo.xml (<release version>)" "$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' me.ariyadey.capturist.metainfo.xml | head -n 1)"
+          check 'metainfo.xml (<url type="details">)' "$(sed -n 's/.*<url type="details">.*\/tag\/v\([^<]*\)<\/url>.*/\1/p' me.ariyadey.capturist.metainfo.xml | head -n 1)"
+          check "me.ariyadey.capturist.yml (tag)" "$(awk '/url: https:\/\/github\.com\/ariyadey\/capturist\.git/{getline; sub(/^[[:space:]]*tag:[[:space:]]*v/, ""); sub(/[[:space:]#].*/, ""); print; exit}' me.ariyadey.capturist.yml)"
+          exit "$status"
+
+  release-please:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      tag-name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - name: Run release-please
+        id: release
+        uses: googleapis/release-please-action@v5
+        with:
+          # Fine-grained PAT (Contents: write, Pull requests: write) so updates
+          # to a ready Release PR still trigger CI and preview builds.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          config-file: .github/release-please-config.json
+          manifest-file: .github/.release-please-manifest.json
+
+  # Modes (all gated on passing CI):
+  # - edge:    normal push to main (release-please created no tag) -> build .deb/.snap, publish Snap to edge
+  # - preview: ready release-please PR or manual dispatch -> build all 4 formats + flathub-bundle (no publish)
+  # - release: release push to main (release-please created v* tag + draft release) -> build all 4 formats + flathub-bundle, publish GH Release + Snap candidate
+  prepare:
+    needs:
+      - pr-title
+      - frontend
+      - backend
+      - lint-metadata
+      - release-please
+    if: >-
+      !failure() && !cancelled() && (
+        github.event_name != 'pull_request' ||
+        (!github.event.pull_request.draft &&
+          startsWith(github.head_ref, 'release-please--') &&
+          github.event.pull_request.head.repo.full_name == github.repository)
+      )
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.meta.outputs.mode }}
+      sha: ${{ steps.meta.outputs.sha }}
+      version: ${{ steps.meta.outputs.version }}
+      release-tag: ${{ steps.meta.outputs.release-tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compute build metadata
+        id: meta
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          TAG: ${{ needs.release-please.outputs.tag-name }}
+        # language=Bash
+        run: |
+          set -euo pipefail
+          if [ -n "$TAG" ]; then
+            MODE="release"
+            VERSION="${TAG#v}"
+          else
+            MODE=$([ "$GITHUB_EVENT_NAME" = "push" ] && echo "edge" || echo "preview")
+            VERSION="$(jq -r '.version' package.json)+git.${SHA:0:7}"
+          fi
+
+          {
+            echo "mode=${MODE}"
+            echo "sha=${SHA}"
+            echo "version=${VERSION}"
+            echo "release-tag=${TAG}"
+          } >> "$GITHUB_OUTPUT"
+
+  build-tauri:
+    needs: prepare
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+          cache: "npm"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install system dependencies
+        # language=Bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            rpm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build Tauri bundles
+        run: npm run tauri -- build -- --locked
+
+      - name: Upload DEB artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: deb
+          path: src-tauri/target/release/bundle/deb/Capturist_*_amd64.deb
+          retention-days: 14
+
+      - name: Upload RPM artifact
+        if: needs.prepare.outputs.mode != 'edge'
+        uses: actions/upload-artifact@v7
+        with:
+          name: rpm
+          path: src-tauri/target/release/bundle/rpm/Capturist-*.x86_64.rpm
+          retention-days: 14
+
+  build-snap:
+    needs:
+      - prepare
+      - build-tauri
+    runs-on: ubuntu-latest
+    outputs:
+      snap-file: ${{ steps.build.outputs.snap }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download DEB artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: deb
+          path: .
+
+      - name: Prepare Snap inputs
+        env:
+          SNAP_VERSION: ${{ needs.prepare.outputs.version }}
+        # language=Bash
+        run: |
+          mv Capturist_*.deb capturist.deb
+          printf '%s\n' "$SNAP_VERSION" > snap-version.txt
+
+      - name: Build Snap
+        id: build
+        uses: snapcore/action-build@v1
+
+      - name: Upload Snap artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: snap
+          path: ${{ steps.build.outputs.snap }}
+          retention-days: 14
+
+  build-flatpak:
+    needs: prepare
+    if: needs.prepare.outputs.mode != 'edge'
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Pin Flatpak source to this commit
+        env:
+          BUILD_SHA: ${{ needs.prepare.outputs.sha }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release-tag }}
+        # language=Bash
+        run: |
+          set -euo pipefail
+          MANIFEST="me.ariyadey.capturist.yml"
+          REPO_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+          if [ -n "${RELEASE_TAG}" ]; then
+            REF="tag: ${RELEASE_TAG}\n\1commit: ${BUILD_SHA}"
+          else
+            REF="commit: ${BUILD_SHA}\n\1disable-shallow-clone: true"
+          fi
+
+          sed -i \
+            -e "\|url: https://github\.com/ariyadey/capturist\.git|{" \
+            -e "s|https://github\.com/ariyadey/capturist\.git|${REPO_URL}|" \
+            -e "n" \
+            -e "s|^\( *\)tag: .*|\1${REF}|" \
+            -e "}" \
+            "$MANIFEST"
+
+          grep -q "commit: ${BUILD_SHA}" "$MANIFEST"
+
+      - name: Generate Flatpak offline dependency manifests
+        # language=Bash
+        run: |
+          set -euo pipefail
+          WORK_DIR=$(mktemp -d)
+          trap 'rm -rf "$WORK_DIR"' EXIT
+
+          git clone --depth 1 https://github.com/flatpak/flatpak-builder-tools.git "$WORK_DIR/tools"
+          python3 -m pip install --quiet --target "$WORK_DIR/deps" aiohttp tomlkit pyyaml
+
+          mkdir -p flatpak
+          export PYTHONPATH="$WORK_DIR/deps:$WORK_DIR/tools/node${PYTHONPATH:+:$PYTHONPATH}"
+
+          python3 "$WORK_DIR/tools/cargo/flatpak-cargo-generator.py" \
+            src-tauri/Cargo.lock -o flatpak/cargo-sources.json
+
+          python3 -m flatpak_node_generator \
+            npm package-lock.json -o flatpak/node-sources.json
+
+      - name: Lint Flatpak manifest and AppStream metadata
+        # language=Bash
+        run: |
+          flatpak-builder-lint appstream me.ariyadey.capturist.metainfo.xml
+          flatpak-builder-lint manifest me.ariyadey.capturist.yml
+
+      # Some ubuntu-latest runners mount container overlayfs without redirect_dir,
+      # causing flatpak-builder's runtime update to fail with EXDEV ("Invalid cross-device link").
+      - name: Make container Flatpak installations updatable
+        # language=Bash
+        run: |
+          set -euo pipefail
+          for dir in /var/lib/flatpak "${HOME:-/root}/.local/share/flatpak"; do
+            [ -d "$dir/runtime" ] || continue
+            if err=$(LC_ALL=C mv --no-copy "$dir/runtime" "$dir/runtime.rename-probe" 2>&1); then
+              mv --no-copy "$dir/runtime.rename-probe" "$dir/runtime"
+              echo "$dir: renames in place, nothing to do"
+            elif [[ "$err" == *"Invalid cross-device link"* ]]; then
+              echo "$dir: EXDEV on image layer, copying up into writable layer"
+              cp -a "$dir" "$dir.copy-up"
+              rm -rf "$dir"
+              mv "$dir.copy-up" "$dir"
+            else
+              echo "::error::$dir: unexpected rename probe failure: $err"
+              exit 1
+            fi
+          done
+
+      - name: Build Flatpak
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: capturist_${{ needs.prepare.outputs.version }}_amd64.flatpak
+          manifest-path: me.ariyadey.capturist.yml
+
+      - name: Upload Flatpak artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: flatpak
+          path: capturist_${{ needs.prepare.outputs.version }}_amd64.flatpak
+          retention-days: 14
+
+      - name: Upload Flathub submission bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: flathub-bundle
+          path: |
+            me.ariyadey.capturist.yml
+            flatpak/cargo-sources.json
+            flatpak/node-sources.json
+          retention-days: 14
+
+  publish-edge:
+    needs:
+      - prepare
+      - build-snap
+    if: needs.prepare.outputs.mode == 'edge'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Snap artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: snap
+          path: .
+
+      - name: Publish to Snap Store (edge)
+        uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: ${{ needs.build-snap.outputs.snap-file }}
+          release: edge
+
+  publish-release:
+    needs:
+      - prepare
+      - build-snap
+      - build-flatpak
+    if: needs.prepare.outputs.mode == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      - name: Upload artifacts and publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.prepare.outputs.release-tag }}
+          # Reuses the draft release created by release-please (preserving its
+          # changelog), uploads all assets, and publishes it once uploads finish.
+          files: |
+            artifacts/deb/*.deb
+            artifacts/rpm/*.rpm
+            artifacts/snap/*.snap
+            artifacts/flatpak/*.flatpak
+          fail_on_unmatched_files: true
+
+      - name: Publish to Snap Store (candidate)
+        uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: artifacts/snap/${{ needs.build-snap.outputs.snap-file }}
+          release: candidate
+
+      # TODO: Once flathub/me.ariyadey.capturist exists, optionally open a PR
+      # with flathub-bundle automatically using a token with access to the
+      # Flathub repo (or keep manual to smoke-test before shipping).

@@ -55,42 +55,46 @@ cargo test
 
 > 📊 Full flow diagram: [.github/workflows/README.md](.github/workflows/README.md)
 
-- **CI** (`.github/workflows/ci.yml`) — runs on every PR and normal push to `main`
-  (skipped on post-merge `release-please` release commits): fast quality gates
-  (`frontend` lint/format/test/build, `backend` fmt/clippy/test, semantic PR title check,
-  and `appstreamcli` validation). PRs never package or publish. On normal pushes to `main`,
-  CI calls `_package.yml` with `<version>+git.<sha>` and publishes the snap to the Snap Store
-  **`edge`** channel.
-- **Package** (`.github/workflows/_package.yml`) — reusable workflow shared by `ci.yml`
-  and `release.yml`. Builds `.deb`/`.rpm` on `ubuntu-22.04`, wraps the `.deb` into a
-  `.snap` (overriding the version via `craftctl set version` using `snap-version.txt`),
-  and builds + lints `.flatpak` inside the GNOME 50 container.
-- **Release** (`.github/workflows/release.yml`) — two modes:
-  - **Manual run (`workflow_dispatch`)**: calls `_package.yml` on any branch to build
-    `.deb`, `.rpm`, `.snap`, and `.flatpak` as downloadable workflow artifacts. Nothing
-    is published. Use this to test packaging on a PR branch or `main` before releasing.
-  - **Tag push (`v*`)**: calls `_package.yml` with the tag version (and uploads a
-    `flathub-bundle` workflow artifact), attaches all four formats to the GitHub Release
-    created by `release-please`, and publishes the snap to the Snap Store **`candidate`**
-    channel.
-- **release-please** (`.github/workflows/release-please.yml`) — watches `main`,
-  derives the next version from Conventional Commits, and opens/maintains a release
-  pull request that bumps `package.json`, `src-tauri/Cargo.toml`, the single AppStream
-  metainfo `<release>` entry (`x-release-please-version-date` / `x-release-please-version`),
-  and `me.ariyadey.capturist.yml` (`x-release-please-version`), and (when merged) creates
-  the `v*` tag and a GitHub Release with auto-generated release notes (`skip-changelog: true`
-  keeps no `CHANGELOG.md` file in the repo).
+- **Unified CI/CD** (`.github/workflows/ci-cd.yml`) — a single pipeline where every
+  packaging and publishing step depends on passing CI:
+  - **CI gates** (`pr-title`, `frontend` format/lint/build/test, `backend` fmt/clippy/test,
+    and `lint-metadata` AppStream/version validation) — run on every PR, every push to
+    `main`, and manual `workflow_dispatch`. Packaging stays skipped on normal and draft
+    PRs until a Release PR is marked **Ready for review**.
+  - **release-please** — runs on `push` to `main` in parallel with CI, derives the next
+    version from Conventional Commits, opens/maintains a **Draft** release pull request
+    (`draft-pull-request: true`) bumping `package.json`, `package-lock.json`,
+    `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, the single AppStream metainfo
+    `<release>` entry (`x-release-please-version-date` / `x-release-please-version`), and
+    `me.ariyadey.capturist.yml` (`x-release-please-version`), and (when merged) creates
+    the `v*` tag (`force-tag-creation: true`) and a **Draft** GitHub Release
+    (`draft: true`, `skip-changelog: true`).
+  - **Packaging & publishing** — runs directly after CI (and `release-please` on `main`)
+    in three modes:
+    - **Edge (normal `main` push, no tag created)**: builds `.deb` on
+      `ubuntu-22.04`, wraps it into `.snap` (`<version>+git.<sha>`), and publishes to the
+      Snap Store **`edge`** channel (skips Flatpak for speed).
+    - **Preview (ready `release-please` PR or manual `workflow_dispatch`)**: builds
+      `.deb`, `.rpm`, `.snap`, `.flatpak`, and `flathub-bundle` as downloadable artifacts
+      without publishing. Mark the Draft Release PR **Ready for review** to run CI and
+      smoke-test all packages before merging, or run manually on any branch via
+      **Actions → CI/CD → Run workflow**.
+    - **Release (release merge to `main`, `v*` tag created)**: builds all
+      four formats plus `flathub-bundle` with the new tag version, attaches
+      `.deb`/`.rpm`/`.snap`/`.flatpak` to the Draft GitHub Release created by
+      `release-please` and publishes it atomically, and publishes `.snap` to the Snap
+      Store **`candidate`** channel.
 - **AppStream metainfo** — `me.ariyadey.capturist.metainfo.xml` holds a single `<release>`
   entry with a `<url type="details">` link to the GitHub Release (release history lives on
   GitHub Releases). It is updated solely by `release-please` and never mutated at build time.
 
 ### Snap Store channels
 
-| Channel     | Content                                              | When              |
-| ----------- | ---------------------------------------------------- | ----------------- |
-| `edge`      | Every merged `main` commit, unique version per build | Automatic         |
-| `candidate` | The release candidate built from a `v*` tag          | On tag push       |
-| `stable`    | The tested release                                   | Manually promoted |
+| Channel     | Content                                              | When                                                                |
+| ----------- | ---------------------------------------------------- | ------------------------------------------------------------------- |
+| `edge`      | Every merged `main` commit, unique version per build | Automatic after CI passes on a normal `main` push                   |
+| `candidate` | The release candidate built from a release merge     | Automatic after CI + `release-please` pass on a release `main` push |
+| `stable`    | The tested release                                   | Manually promoted                                                   |
 
 After smoke-testing the `candidate` snap, promote it to `stable`:
 
@@ -102,33 +106,37 @@ snapcraft promote capturist --from candidate --to stable
 
 Releases are driven entirely by **release-please**; no local tooling is required.
 
-1. **Test a packaged build without releasing**: Actions > Release > Run workflow.
-   Download the `.deb`/`.rpm`/`.snap`/`.flatpak` artifacts from the run and test them.
-2. **Merge code to `main`** with Conventional Commit PR titles. `release-please` watches
-   `main`, derives the next version from your commits (e.g. `fix` → patch, `feat` →
-   minor) and opens a **release pull request** that bumps versions and prepares release notes.
-3. **Review and merge** the release PR.
-4. On merge, `release-please` creates the tag `vX.Y.Z` and a GitHub Release with the
-   changelog notes. The tag push triggers the Release workflow, which builds all four
-   formats, attaches them to the release, uploads the `flathub-bundle` artifact, and
-   publishes the snap to **`candidate`**.
-5. **Promote to stable** after smoke-testing `candidate`:
+1. **Merge code to `main`** with Conventional Commit PR titles. On `main`,
+   `release-please` opens or updates a **Draft release pull request** with bumped
+   versions and release notes in parallel with CI; once both pass, `ci-cd.yml` publishes
+   a Snap to **`edge`**.
+2. **Smoke-test before merging**: when ready to release, click **Ready for review** on
+   the Draft Release PR. `ci-cd.yml` runs CI and then builds `.deb`, `.rpm`, `.snap`,
+   `.flatpak`, and `flathub-bundle` as workflow artifacts so you can test every format
+   before merging. _(You can also test any branch on demand via Actions → CI/CD → Run
+   workflow.)_
+3. **Merge** the release PR once CI and smoke-testing pass.
+4. On `main`, `ci-cd.yml` runs CI and `release-please` in parallel (`release-please`
+   creates the tag `vX.Y.Z` and a **Draft** GitHub Release with the changelog notes);
+   once both succeed, the same workflow run builds all four formats plus `flathub-bundle`,
+   uploads the four packages and publishes the GitHub Release atomically, and publishes
+   the snap to **`candidate`**.
+5. **Promote to stable** after verifying `candidate`:
 
    ```bash
    snapcraft promote capturist --from candidate --to stable
    ```
 
-> **Setup note**: the `release-please.yml` workflow uses the
-> `RELEASE_PLEASE_TOKEN` secret — a fine-grained PAT with **Contents: write** and
-> **Pull requests: write** on this repo. The default `GITHUB_TOKEN` cannot re-trigger
-> workflows, so without a PAT the tag `release-please` creates would never fire the
-> Release workflow.
+> **Setup note**: the `release-please` job uses the `RELEASE_PLEASE_TOKEN` secret — a
+> fine-grained PAT with **Contents: write** and **Pull requests: write** on this repo —
+> so that commits `release-please` pushes to an already-ready Release PR still trigger
+> CI and preview builds (the default `GITHUB_TOKEN` cannot re-trigger workflows).
 
 ### Flatpak & Flathub
 
-1. The Release workflow builds a `capturist_<version>_amd64.flatpak` bundle and attaches it to the GitHub Release, and uploads a `flathub-bundle` workflow artifact containing `me.ariyadey.capturist.yml` (with both `tag` and `commit` pinned), `flatpak/cargo-sources.json`, and `flatpak/node-sources.json`.
+1. The CI/CD workflow builds a `capturist_<version>_amd64.flatpak` bundle and attaches it to the GitHub Release, and uploads a `flathub-bundle` workflow artifact containing `me.ariyadey.capturist.yml` (with both `tag` and `commit` pinned), `flatpak/cargo-sources.json`, and `flatpak/node-sources.json`.
 2. For the **first release**, submit the manifest and offline sources from `flathub-bundle` to [Flathub](https://github.com/flathub/flathub).
-3. For subsequent releases, download `flathub-bundle` from the `v*` Release workflow run and copy those 3 files into the Flathub repository.
+3. For subsequent releases, download `flathub-bundle` from the release CI/CD workflow run and copy those 3 files into the Flathub repository.
 
 ## Engineering invariants
 
@@ -138,4 +146,4 @@ These behaviors are load-bearing; changing them needs care and tests:
 - **Snap DBus name:** the declared plug/slot name must match the pinned `tauri-plugin-single-instance` runtime name (`me.ariyadey.capturist.SingleInstance` for v2.4.3).
 - **OAuth:** Todoist is a PKCE public client (no secret); access tokens expire in 1 hour; refresh tokens rotate. Never replay a refresh token, and keep concurrent refreshes deduplicated.
 - **Angular bundle:** `undici`, `fs`, and `path` stay in `angular.json` `externalDependencies` so esbuild does not bundle Node-only Todoist SDK imports.
-- **Flatpak:** `_package.yml` pins the manifest `capturist` git source to the build commit (`commit:` for dev builds; `tag:` + `commit:` for `v*` releases) and regenerates offline `node-sources.json`/`cargo-sources.json` from the checked-out lockfiles.
+- **Flatpak:** `ci-cd.yml` pins the manifest `capturist` git source to the build commit (`commit:` + `disable-shallow-clone: true` for preview/manual builds; `tag:` + `commit:` for `v*` releases) and regenerates offline `node-sources.json`/`cargo-sources.json` from the checked-out lockfiles.
