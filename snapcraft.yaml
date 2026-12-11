@@ -13,11 +13,7 @@ platforms:
 parts:
   capturist-part:
     plugin: dump
-    build-snaps:
-      - node/24/stable
-      - rustup/latest/stable
     build-packages:
-      - libssl-dev
       - desktop-file-utils
     stage-packages:
       - libnotify-bin
@@ -37,11 +33,8 @@ parts:
       fi
 
       if [ ! -f "capturist.deb" ]; then
-          echo "--- No pre-built deb found, building from source... ---"
-          rustup default stable
-          npm ci --no-audit --no-fund
-          npm run tauri -- build --config src-tauri/tauri.snap.conf.json -- --locked
-          mv src-tauri/target/release/bundle/deb/*.deb capturist.deb
+          echo "capturist.deb not found. Build it first with 'npm run tauri -- build' and copy it to ./capturist.deb." >&2
+          exit 1
       fi
 
       dpkg -x capturist.deb "$CRAFT_PART_INSTALL"/
