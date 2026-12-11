@@ -63,3 +63,4 @@ cargo test
 - **Todoist OAuth:** PKCE public client, no secret. Access tokens expire in 1h; refresh tokens rotate, so never replay one; deduplicate concurrent refreshes.
 - **Angular build:** keep `undici`, `fs`, `path` in `angular.json` `externalDependencies`, or the production bundle fails on Node-only SDK imports.
 - **Flatpak CI:** `ci-cd.yml` rewrites the `capturist` git source in `me.ariyadey.capturist.yml` to the build commit (`commit:` + `disable-shallow-clone: true` for preview/manual builds; `tag:` + `commit:` for `v*` releases) via `sed` + `grep` guard; do not depend on the tag existing during preview builds.
+- **GitHub Actions `needs:` graph:** `prepare` in `ci-cd.yml` must only list jobs that always run (`frontend`, `backend`, `lint-metadata`), never conditionally-skipped jobs like `pr-title`; GitHub's implicit `success()` skips every downstream build/publish job if any transitive ancestor was skipped (`actions/runner#2205`).

@@ -61,16 +61,18 @@ cargo test
     and `lint-metadata` AppStream/version validation) — run on every PR, every push to
     `main`, and manual `workflow_dispatch`. Packaging stays skipped on normal and draft
     PRs until a Release PR is marked **Ready for review**.
-  - **release-please** — runs on `push` to `main` in parallel with CI, derives the next
-    version from Conventional Commits, opens/maintains a **Draft** release pull request
-    (`draft-pull-request: true`) bumping `package.json`, `package-lock.json`,
+  - **prepare (including `release-please`)** — runs after `frontend`, `backend`, and
+    `lint-metadata` pass on `push` to `main`, ready `release-please` PRs, or manual
+    `workflow_dispatch`. On `push` to `main`, it first runs `release-please` to derive
+    the next version from Conventional Commits, open/maintain a **Draft** release pull
+    request (`draft-pull-request: true`) bumping `package.json`, `package-lock.json`,
     `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, the single AppStream metainfo
     `<release>` entry (`x-release-please-version-date` / `x-release-please-version`), and
-    `me.ariyadey.capturist.yml` (`x-release-please-version`), and (when merged) creates
+    `me.ariyadey.capturist.yml` (`x-release-please-version`), or (when merged) create
     the `v*` tag (`force-tag-creation: true`) and a **Draft** GitHub Release
-    (`draft: true`, `skip-changelog: true`).
-  - **Packaging & publishing** — runs directly after CI (and `release-please` on `main`)
-    in three modes:
+    (`draft: true`, `skip-changelog: true`). It then computes the packaging mode and
+    version for downstream jobs.
+  - **Packaging & publishing** — runs directly after `prepare` in three modes:
     - **Edge (normal `main` push, no tag created)**: builds `.deb` on
       `ubuntu-22.04`, wraps it into `.snap` (`<version>+git.<sha>`), and publishes to the
       Snap Store **`edge`** channel (skips Flatpak for speed).
@@ -106,31 +108,31 @@ snapcraft promote capturist --from candidate --to stable
 
 Releases are driven entirely by **release-please**; no local tooling is required.
 
-1. **Merge code to `main`** with Conventional Commit PR titles. On `main`,
-   `release-please` opens or updates a **Draft release pull request** with bumped
-   versions and release notes in parallel with CI; once both pass, `ci-cd.yml` publishes
-   a Snap to **`edge`**.
+1. **Merge code to `main`** with Conventional Commit PR titles. After CI passes on
+   `main`, `prepare` runs `release-please` (opening or updating a **Draft release pull
+   request** with bumped versions and release notes) and `ci-cd.yml` publishes a Snap
+   to **`edge`**.
 2. **Smoke-test before merging**: when ready to release, click **Ready for review** on
    the Draft Release PR. `ci-cd.yml` runs CI and then builds `.deb`, `.rpm`, `.snap`,
    `.flatpak`, and `flathub-bundle` as workflow artifacts so you can test every format
    before merging. _(You can also test any branch on demand via Actions → CI/CD → Run
    workflow.)_
 3. **Merge** the release PR once CI and smoke-testing pass.
-4. On `main`, `ci-cd.yml` runs CI and `release-please` in parallel (`release-please`
-   creates the tag `vX.Y.Z` and a **Draft** GitHub Release with the changelog notes);
-   once both succeed, the same workflow run builds all four formats plus `flathub-bundle`,
-   uploads the four packages and publishes the GitHub Release atomically, and publishes
-   the snap to **`candidate`**.
+4. On `main`, `ci-cd.yml` runs CI, then `prepare` runs `release-please` (creating the
+   tag `vX.Y.Z` and a **Draft** GitHub Release with the changelog notes), and the same
+   workflow run builds all four formats plus `flathub-bundle`, uploads the four packages
+   and publishes the GitHub Release atomically, and publishes the snap to **`candidate`**.
 5. **Promote to stable** after verifying `candidate`:
 
    ```bash
    snapcraft promote capturist --from candidate --to stable
    ```
 
-> **Setup note**: the `release-please` job uses the `RELEASE_PLEASE_TOKEN` secret — a
-> fine-grained PAT with **Contents: write** and **Pull requests: write** on this repo —
-> so that commits `release-please` pushes to an already-ready Release PR still trigger
-> CI and preview builds (the default `GITHUB_TOKEN` cannot re-trigger workflows).
+> **Setup note**: the `release-please` step in `prepare` uses the `RELEASE_PLEASE_TOKEN`
+> secret — a fine-grained PAT with **Contents: write** and **Pull requests: write** on
+> this repo — so that commits `release-please` pushes to an already-ready Release PR
+> still trigger CI and preview builds (the default `GITHUB_TOKEN` cannot re-trigger
+> workflows).
 
 ### Flatpak & Flathub
 
