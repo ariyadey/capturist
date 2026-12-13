@@ -26,7 +26,6 @@
     "@angular/forms": "^22.3.2",
     "@angular/material": "^22.3.2",
     "@angular/platform-browser": "^22.3.2",
-    "@angular/platform-browser-dynamic": "^22.3.0",
     "@angular/router": "^22.3.2",
     "@tauri-apps/api": "~2.12.5",
     "@tauri-apps/plugin-autostart": "~2.7.0",
