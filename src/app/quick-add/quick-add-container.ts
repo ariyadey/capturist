@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, OnDestroy, OnInit } from "@angular/core";
 import { MatDialog, MatDialogState } from "@angular/material/dialog";
 import { QuickAddDialog } from "@cpt/quick-add/quick-add-dialog";
+import { IpcEvent } from "@cpt/shared/ipc/ipc-event";
 import { WindowLabel } from "@cpt/shared/ipc/window-label";
 import { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -27,11 +28,14 @@ export class QuickAddContainer implements OnInit, OnDestroy {
     });
     this.unlistenFns.push(quickAddUnlistenFn);
 
-    const blurUnlistenFn = await this.currentWebviewWindow.listen("tauri://blur", (event) => {
-      console.log(`Event ${event} received.`);
-      this.dialog.getDialogById(WindowLabel.QUICK_ADD)?.close();
-    });
-    this.unlistenFns.push(blurUnlistenFn);
+    const deactivatedUnlistenFn = await this.currentWebviewWindow.listen(
+      IpcEvent.QUICK_ADD_DEACTIVATED,
+      (event) => {
+        console.log(`Event ${event} received.`);
+        this.dialog.getDialogById(WindowLabel.QUICK_ADD)?.close();
+      },
+    );
+    this.unlistenFns.push(deactivatedUnlistenFn);
   }
 
   ngOnDestroy() {
