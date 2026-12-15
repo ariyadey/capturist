@@ -2,9 +2,11 @@ use crate::desktop::shortcut;
 use crate::external::todoist::auth;
 use crate::shared::environment;
 use crate::shared::error::AppSerializableResult;
-use crate::shared::metadata::APP_ID;
+use crate::shared::metadata::{APP_ID, APP_TITLE};
 use crate::shared::state::AppState;
 use anyhow::{format_err, Context};
+use std::borrow::Cow;
+use std::env;
 use std::process::Command;
 use tauri::{AppHandle, State};
 
@@ -98,7 +100,13 @@ pub fn get_quick_add_command() -> String {
 /// and ensure notifications remain transient on Flatpak as well.
 #[tauri::command]
 pub fn send_notification(title: &str, body: &str) -> AppSerializableResult<()> {
-    build_notify_send_command(title, body)
+    let flatpak_id = env::var("FLATPAK_ID").ok();
+    let desktop_entry = resolve_notification_desktop_entry(
+        flatpak_id.as_deref(),
+        environment::is_running_as_snap(),
+    );
+
+    build_notify_send_command(title, body, &desktop_entry)
         .status()
         .context("Failed to execute notify-send command")
         .and_then(|status| {
@@ -113,11 +121,32 @@ pub fn send_notification(title: &str, body: &str) -> AppSerializableResult<()> {
         .map_err(Into::into)
 }
 
+/// Resolves the `desktop-entry` hint value for `notify-send` based on runtime packaging.
+///
+/// - **Flatpak:** uses `$FLATPAK_ID` (matches `<app-id>.desktop`).
+/// - **Snap:** uses `APP_ID` (`capturist`); `libnotify` prepends `${SNAP_NAME}_` so the host
+///   receives `capturist_capturist` instead of a UUID-suffixed systemd scope name derived from
+///   `/proc/self/cgroup` in `libnotify` 0.8.3 on `core24`.
+/// - **Native (`.deb`/`.rpm`):** uses `APP_TITLE` (matches `Capturist.desktop`).
+fn resolve_notification_desktop_entry(
+    flatpak_id: Option<&str>,
+    is_snap: bool,
+) -> Cow<'static, str> {
+    if let Some(id) = flatpak_id.filter(|id| !id.is_empty()) {
+        Cow::Owned(id.to_owned())
+    } else if is_snap {
+        Cow::Borrowed(APP_ID)
+    } else {
+        Cow::Borrowed(APP_TITLE)
+    }
+}
+
 /// Builds the `notify-send` invocation for desktop notifications.
 ///
 /// Sets `NOTIFY_IGNORE_PORTAL=1` so `libnotify` talks directly to `org.freedesktop.Notifications`
-/// inside Flatpak instead of the v1 notification portal, which drops `--hint=int:transient:1`.
-fn build_notify_send_command(title: &str, body: &str) -> Command {
+/// inside Flatpak instead of the v1 notification portal, which drops `--hint=int:transient:1`,
+/// and sets an explicit `desktop-entry` hint so the desktop shell resolves the application icon.
+fn build_notify_send_command(title: &str, body: &str, desktop_entry: &str) -> Command {
     let mut command = Command::new("notify-send");
     command
         .env("NOTIFY_IGNORE_PORTAL", "1")
@@ -125,19 +154,36 @@ fn build_notify_send_command(title: &str, body: &str) -> Command {
         .arg(body)
         .arg("--app-name")
         .arg(APP_ID)
-        .arg("--hint=int:transient:1");
+        .arg("--hint=int:transient:1")
+        .arg(format!("--hint=string:desktop-entry:{desktop_entry}"));
     command
 }
 
 #[cfg(test)]
 mod tests {
-    use super::build_notify_send_command;
-    use crate::shared::metadata::APP_ID;
+    use super::{build_notify_send_command, resolve_notification_desktop_entry};
+    use crate::shared::metadata::{APP_ID, APP_TITLE};
     use std::ffi::OsStr;
 
     #[test]
-    fn notify_send_command_sets_transient_hint_and_bypasses_portal() {
-        let command = build_notify_send_command("Task added", "https://app.todoist.com/task/1");
+    fn desktop_entry_resolves_per_packaging_format() {
+        assert_eq!(
+            resolve_notification_desktop_entry(Some("me.ariyadey.capturist"), false),
+            "me.ariyadey.capturist"
+        );
+        assert_eq!(resolve_notification_desktop_entry(None, true), APP_ID);
+        assert_eq!(resolve_notification_desktop_entry(Some(""), true), APP_ID);
+        assert_eq!(resolve_notification_desktop_entry(None, false), APP_TITLE);
+        assert_eq!(
+            resolve_notification_desktop_entry(Some(""), false),
+            APP_TITLE
+        );
+    }
+
+    #[test]
+    fn notify_send_command_sets_hints_and_bypasses_portal() {
+        let command =
+            build_notify_send_command("Task added", "https://app.todoist.com/task/1", APP_ID);
 
         assert_eq!(command.get_program(), OsStr::new("notify-send"));
         let args: Vec<&OsStr> = command.get_args().collect();
@@ -149,6 +195,7 @@ mod tests {
                 OsStr::new("--app-name"),
                 OsStr::new(APP_ID),
                 OsStr::new("--hint=int:transient:1"),
+                OsStr::new("--hint=string:desktop-entry:capturist"),
             ]
         );
         let envs: Vec<(&OsStr, Option<&OsStr>)> = command.get_envs().collect();
